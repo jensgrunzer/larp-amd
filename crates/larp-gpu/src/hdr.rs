@@ -163,3 +163,39 @@ pub(crate) fn apply_swap_chain(swap_chain: &IDXGISwapChain3, format: DXGI_FORMAT
         }
     }
 }
+/// Whether `t` is a 10-bit plane (`R10G10B10A2`, typeless or not): the
+/// title's HDR10 PQ picture.
+fn ten_bit(t: &crate::resource::HostTexture) -> bool {
+    // SAFETY: a live resource.
+    let desc = unsafe { t.texture.GetDesc() };
+    matches!(desc.Format.0, 23..=25)
+}
+
+/// The planes of a present in the order they are drawn, with `LARP_HDR=1`:
+/// the 10-bit picture first, the planes before it laid over it after it.
+pub(crate) fn picture_first(
+    first: std::sync::Arc<crate::resource::HostTexture>,
+    mut over: Vec<std::sync::Arc<crate::resource::HostTexture>>,
+) -> (
+    std::sync::Arc<crate::resource::HostTexture>,
+    Vec<std::sync::Arc<crate::resource::HostTexture>>,
+) {
+    if !hdr_enabled() || over.is_empty() || ten_bit(&first) {
+        return (first, over);
+    }
+    let Some(i) = over.iter().position(|p| ten_bit(p)) else {
+        return (first, over);
+    };
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::info!(
+            plane = i + 1,
+            "HDR: the title's 10-bit picture is drawn first, its interface plane(s) over it (said once)"
+        );
+    }
+    let picture = over.remove(i);
+    let mut laid = Vec::with_capacity(over.len() + 1);
+    laid.push(first);
+    laid.extend(over);
+    (picture, laid)
+}

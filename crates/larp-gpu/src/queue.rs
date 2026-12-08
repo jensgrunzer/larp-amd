@@ -1062,6 +1062,8 @@ extern "system" fn present(
                     .flatten()
             })
             .collect();
+
+        let (texture, over) = crate::hdr::picture_first(texture, over);
         let reflex = crate::reflex::present_begin();
         let shown = host.present(&texture, &over, frame);
         crate::reflex::present_end(reflex);
